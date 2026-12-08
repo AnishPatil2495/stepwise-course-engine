@@ -20,3 +20,11 @@ Deploy: push to GitHub and import into Vercel (settings are in `vercel.json`), o
 - Visual check: `python3 scripts/check.py http://localhost:4173` screenshots every step
 
 Theming: colours and fonts are CSS variables at the top of `src/styles/app.css`. Set `"accent"` in course.json to recolour a single course.
+
+## Claude skill
+
+`skill/SKILL.md` is the `interactive-course` Claude skill that builds courses with this engine. To install it for Claude Code on your machine:
+
+```bash
+mkdir -p ~/.claude/skills/interactive-course && curl -fsSL https://raw.githubusercontent.com/AnishPatil2495/stepwise-course-engine/main/skill/SKILL.md -o ~/.claude/skills/interactive-course/SKILL.md
+```
