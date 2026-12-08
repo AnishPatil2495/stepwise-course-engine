@@ -1,0 +1,654 @@
+{
+  "id": "message-queues",
+  "title": "Message Queues",
+  "level": "Beginner",
+  "minutes": 8,
+  "summary": "Stop making users wait for work they don't need to watch — and stop losing it when things crash.",
+  "learn": [
+    "Why doing everything inside a request is fragile",
+    "How a queue decouples producers from consumers",
+    "How queues absorb failures and traffic spikes",
+    "What retries and a dead-letter queue are for"
+  ],
+  "nodes": [
+    {
+      "id": "client",
+      "type": "mobile",
+      "label": "Mobile app",
+      "x": 1,
+      "y": 4
+    },
+    {
+      "id": "api",
+      "type": "service",
+      "label": "Order API",
+      "x": 4.4,
+      "y": 4
+    },
+    {
+      "id": "queue",
+      "type": "queue",
+      "label": "Queue",
+      "sub": "orders",
+      "x": 7.6,
+      "y": 4
+    },
+    {
+      "id": "email",
+      "type": "worker",
+      "label": "Email worker",
+      "x": 10.8,
+      "y": 2
+    },
+    {
+      "id": "invoice",
+      "type": "worker",
+      "label": "Invoice worker",
+      "x": 10.8,
+      "y": 6
+    },
+    {
+      "id": "dlq",
+      "type": "queue",
+      "label": "Dead letters",
+      "sub": "failed jobs",
+      "x": 7.6,
+      "y": 6.1
+    }
+  ],
+  "edges": [
+    {
+      "from": "client",
+      "to": "api"
+    }
+  ],
+  "steps": [
+    {
+      "kind": "problem",
+      "title": "Checkout waits for everything",
+      "short": "Slow checkout",
+      "body": [
+        "When someone places an order, the API saves it, then calls the email service and the invoice service — and only replies when both are done.",
+        "The user stares at a spinner for over two seconds for work they don't need to watch."
+      ],
+      "visible": [
+        "client",
+        "api",
+        "email",
+        "invoice"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "email"
+        },
+        {
+          "from": "api",
+          "to": "invoice"
+        }
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "api",
+          "kind": "request",
+          "count": 1,
+          "label": "POST /orders"
+        },
+        {
+          "from": "api",
+          "to": "email",
+          "kind": "request",
+          "count": 1,
+          "delay": 800,
+          "duration": 2000
+        },
+        {
+          "from": "api",
+          "to": "invoice",
+          "kind": "request",
+          "count": 1,
+          "delay": 800,
+          "duration": 2000
+        },
+        {
+          "from": "api",
+          "to": "client",
+          "kind": "response",
+          "count": 1,
+          "delay": 3200
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Checkout",
+          "value": 2400,
+          "unit": "ms",
+          "tone": "bad"
+        },
+        {
+          "label": "Lost orders",
+          "value": 0
+        },
+        {
+          "label": "Backlog",
+          "value": 0,
+          "unit": "jobs"
+        }
+      ]
+    },
+    {
+      "kind": "problem",
+      "title": "One slow service breaks checkout",
+      "short": "Cascading fail",
+      "body": [
+        "Now the email provider has an outage. The API waits for it, times out, and returns an error.",
+        "The order failed even though payment and stock were fine — just because a confirmation email couldn't be sent."
+      ],
+      "callout": {
+        "type": "key-idea",
+        "text": "If a request waits on a dependency, it inherits that dependency's failures and slowness."
+      },
+      "changes": [
+        {
+          "op": "-",
+          "text": "Email service down"
+        },
+        {
+          "op": "~",
+          "text": "Checkout now fails"
+        }
+      ],
+      "visible": [
+        "client",
+        "api",
+        "email",
+        "invoice"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "email"
+        },
+        {
+          "from": "api",
+          "to": "invoice"
+        }
+      ],
+      "failed": [
+        "email"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "api",
+          "kind": "request",
+          "count": 2
+        },
+        {
+          "from": "api",
+          "to": "email",
+          "kind": "error",
+          "count": 2,
+          "duration": 2400,
+          "label": "timeout"
+        },
+        {
+          "from": "api",
+          "to": "client",
+          "kind": "error",
+          "count": 2,
+          "delay": 1600,
+          "label": "500 error"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Checkout",
+          "value": "error",
+          "tone": "bad"
+        },
+        {
+          "label": "Lost orders",
+          "value": 37,
+          "tone": "bad"
+        },
+        {
+          "label": "Backlog",
+          "value": 0,
+          "unit": "jobs"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "Drop a message in a queue",
+      "short": "Add queue",
+      "body": [
+        "Instead of calling the services, the API writes one small message — “order 812 was placed” — to a queue, and replies straight away.",
+        "The queue stores messages durably until someone picks them up. The API no longer knows or cares who that is."
+      ],
+      "changes": [
+        {
+          "op": "+",
+          "text": "Queue between API and workers"
+        },
+        {
+          "op": "~",
+          "text": "Checkout 2400 → 80 ms"
+        }
+      ],
+      "visible": [
+        "client",
+        "api",
+        "queue"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "queue"
+        }
+      ],
+      "highlight": [
+        "queue"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "api",
+          "kind": "request",
+          "count": 2
+        },
+        {
+          "from": "api",
+          "to": "queue",
+          "kind": "event",
+          "count": 2,
+          "delay": 500,
+          "label": "order.placed"
+        },
+        {
+          "from": "api",
+          "to": "client",
+          "kind": "response",
+          "count": 2,
+          "delay": 700,
+          "label": "202 · 80 ms"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Checkout",
+          "value": 80,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "Lost orders",
+          "value": 0
+        },
+        {
+          "label": "Backlog",
+          "value": 2,
+          "unit": "jobs"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "Workers pull at their own pace",
+      "short": "Consumers",
+      "body": [
+        "The email and invoice workers each read from the queue and do their job in the background.",
+        "Producers and consumers are now decoupled: you can add workers, deploy them, or pause them without touching checkout."
+      ],
+      "callout": {
+        "type": "good-to-know",
+        "text": "Each worker group usually gets its own copy of every message, so email and invoicing never compete for the same job."
+      },
+      "visible": [
+        "client",
+        "api",
+        "queue",
+        "email",
+        "invoice"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "queue"
+        },
+        {
+          "from": "queue",
+          "to": "email"
+        },
+        {
+          "from": "queue",
+          "to": "invoice"
+        }
+      ],
+      "flows": [
+        {
+          "from": "api",
+          "to": "queue",
+          "kind": "event",
+          "count": 2
+        },
+        {
+          "from": "queue",
+          "to": "email",
+          "kind": "event",
+          "count": 2,
+          "delay": 600
+        },
+        {
+          "from": "queue",
+          "to": "invoice",
+          "kind": "event",
+          "count": 2,
+          "delay": 600
+        }
+      ],
+      "badges": [
+        {
+          "on": "queue",
+          "text": "2 waiting",
+          "tone": "info"
+        }
+      ]
+    },
+    {
+      "kind": "solution",
+      "title": "An outage becomes a backlog",
+      "short": "Absorb failure",
+      "body": [
+        "The email provider goes down again. This time checkout doesn't notice — orders keep flowing in at 80 ms.",
+        "Email messages simply wait in the queue. When the provider recovers, the worker catches up and every customer gets their email."
+      ],
+      "callout": {
+        "type": "key-idea",
+        "text": "A queue turns “it's down, requests fail” into “it's down, work waits”."
+      },
+      "changes": [
+        {
+          "op": "-",
+          "text": "Email worker failing"
+        },
+        {
+          "op": "~",
+          "text": "Backlog grows instead of errors"
+        }
+      ],
+      "visible": [
+        "client",
+        "api",
+        "queue",
+        "email",
+        "invoice"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "queue"
+        },
+        {
+          "from": "queue",
+          "to": "email"
+        },
+        {
+          "from": "queue",
+          "to": "invoice"
+        }
+      ],
+      "failed": [
+        "email"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "api",
+          "kind": "request",
+          "count": 3
+        },
+        {
+          "from": "api",
+          "to": "queue",
+          "kind": "event",
+          "count": 3,
+          "delay": 400
+        },
+        {
+          "from": "queue",
+          "to": "invoice",
+          "kind": "event",
+          "count": 2,
+          "delay": 800
+        }
+      ],
+      "badges": [
+        {
+          "on": "queue",
+          "text": "38 waiting",
+          "tone": "warn"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Checkout",
+          "value": 80,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "Lost orders",
+          "value": 0,
+          "tone": "good"
+        },
+        {
+          "label": "Backlog",
+          "value": 38,
+          "unit": "jobs",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "Retries and a dead-letter queue",
+      "short": "Retries",
+      "body": [
+        "Some messages fail for good — a malformed email address, say. Retrying forever would block the line.",
+        "So the worker retries a few times with growing delays, then moves the message to a dead-letter queue for a human to inspect."
+      ],
+      "bullets": [
+        "Retry with backoff: 1 s, 5 s, 30 s…",
+        "After N failures, park it in the dead-letter queue",
+        "Make handlers idempotent: a retry must not send two emails"
+      ],
+      "changes": [
+        {
+          "op": "+",
+          "text": "Dead-letter queue"
+        },
+        {
+          "op": "~",
+          "text": "Backlog drained"
+        }
+      ],
+      "visible": [
+        "client",
+        "api",
+        "queue",
+        "email",
+        "invoice",
+        "dlq"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "queue"
+        },
+        {
+          "from": "queue",
+          "to": "email"
+        },
+        {
+          "from": "queue",
+          "to": "invoice"
+        },
+        {
+          "from": "email",
+          "to": "dlq",
+          "dashed": true
+        }
+      ],
+      "highlight": [
+        "dlq"
+      ],
+      "flows": [
+        {
+          "from": "queue",
+          "to": "email",
+          "kind": "event",
+          "count": 3,
+          "duration": 1200
+        },
+        {
+          "from": "queue",
+          "to": "invoice",
+          "kind": "event",
+          "count": 2
+        },
+        {
+          "from": "email",
+          "to": "dlq",
+          "kind": "error",
+          "count": 1,
+          "delay": 1400,
+          "label": "failed ×5"
+        }
+      ],
+      "badges": [
+        {
+          "on": "dlq",
+          "text": "1 to inspect",
+          "tone": "warn"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Checkout",
+          "value": 80,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "Lost orders",
+          "value": 0,
+          "tone": "good"
+        },
+        {
+          "label": "Backlog",
+          "value": 0,
+          "unit": "jobs",
+          "tone": "good"
+        }
+      ]
+    },
+    {
+      "kind": "recap",
+      "title": "Do it later, do it reliably",
+      "short": "Recap",
+      "body": [
+        "Moving slow, non-essential work behind a queue made checkout 30× faster and stopped one outage from failing orders."
+      ],
+      "bullets": [
+        "Reply fast; push work the user needn't wait for onto a queue",
+        "Queues decouple who produces work from who does it",
+        "Failures and spikes become a backlog, not errors",
+        "Retry with backoff, dead-letter what can't succeed, keep handlers idempotent"
+      ],
+      "callout": {
+        "type": "coming-up",
+        "text": "Try adding a third consumer — say analytics — without changing the Order API at all."
+      },
+      "visible": [
+        "client",
+        "api",
+        "queue",
+        "email",
+        "invoice",
+        "dlq"
+      ],
+      "edges": [
+        {
+          "from": "api",
+          "to": "queue"
+        },
+        {
+          "from": "queue",
+          "to": "email"
+        },
+        {
+          "from": "queue",
+          "to": "invoice"
+        },
+        {
+          "from": "email",
+          "to": "dlq",
+          "dashed": true
+        }
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "api",
+          "kind": "request",
+          "count": 2
+        },
+        {
+          "from": "api",
+          "to": "client",
+          "kind": "response",
+          "count": 2,
+          "delay": 600
+        },
+        {
+          "from": "api",
+          "to": "queue",
+          "kind": "event",
+          "count": 2,
+          "delay": 400
+        },
+        {
+          "from": "queue",
+          "to": "email",
+          "kind": "event",
+          "count": 2,
+          "delay": 900
+        },
+        {
+          "from": "queue",
+          "to": "invoice",
+          "kind": "event",
+          "count": 2,
+          "delay": 900
+        }
+      ],
+      "note": {
+        "title": "Before vs after",
+        "rows": [
+          [
+            "Checkout",
+            "2400 → 80 ms"
+          ],
+          [
+            "Orders lost in outage",
+            "37 → 0"
+          ]
+        ],
+        "footer": "The email still arrives — just a little later."
+      }
+    }
+  ]
+}

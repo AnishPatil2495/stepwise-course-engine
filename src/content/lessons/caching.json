@@ -1,0 +1,707 @@
+{
+  "id": "caching",
+  "title": "Caching Hot Reads",
+  "level": "Beginner",
+  "minutes": 8,
+  "summary": "Watch one product page get 4× faster — then learn the two ways a cache can bite you.",
+  "learn": [
+    "Why repeated reads are the easiest win",
+    "How cache-aside works: miss, fill, hit",
+    "What a TTL is and why stale data happens",
+    "Why the database must survive without the cache"
+  ],
+  "nodes": [
+    {
+      "id": "client",
+      "type": "client",
+      "label": "Browser",
+      "x": 1,
+      "y": 4
+    },
+    {
+      "id": "app",
+      "type": "server",
+      "label": "App server",
+      "sub": "Node.js",
+      "x": 4.6,
+      "y": 4
+    },
+    {
+      "id": "cache",
+      "type": "cache",
+      "label": "Cache",
+      "sub": "Redis",
+      "x": 7.6,
+      "y": 1.6
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Database",
+      "sub": "Postgres",
+      "x": 10.4,
+      "y": 4
+    },
+    {
+      "id": "admin",
+      "type": "user",
+      "label": "Admin",
+      "x": 10.4,
+      "y": 6
+    }
+  ],
+  "edges": [
+    {
+      "from": "client",
+      "to": "app"
+    },
+    {
+      "from": "app",
+      "to": "db"
+    }
+  ],
+  "steps": [
+    {
+      "kind": "problem",
+      "title": "The product page feels slow",
+      "short": "Slow page",
+      "body": [
+        "Every time someone opens a product page, the app server asks the database for that product, its price and its stock.",
+        "The query takes 180 ms because the database is busy answering the same thing for thousands of other visitors."
+      ],
+      "callout": {
+        "type": "key-idea",
+        "text": "Before speeding anything up, find the hop that eats the time. Here it is the database."
+      },
+      "visible": [
+        "client",
+        "app",
+        "db"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "app",
+          "kind": "request",
+          "label": "GET /product/42"
+        },
+        {
+          "from": "app",
+          "to": "db",
+          "kind": "request",
+          "duration": 2600,
+          "delay": 500
+        },
+        {
+          "from": "db",
+          "to": "app",
+          "kind": "response",
+          "duration": 2600,
+          "delay": 1800
+        },
+        {
+          "from": "app",
+          "to": "client",
+          "kind": "response",
+          "delay": 2400
+        }
+      ],
+      "badges": [
+        {
+          "on": "db",
+          "text": "180 ms · busy",
+          "tone": "bad"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Database",
+          "value": 180,
+          "unit": "ms",
+          "tone": "bad"
+        },
+        {
+          "label": "Total",
+          "value": 230,
+          "unit": "ms"
+        },
+        {
+          "label": "DB load",
+          "value": 92,
+          "unit": "%",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "kind": "concept",
+      "title": "Most reads ask the same question",
+      "short": "Hot reads",
+      "body": [
+        "Look at the traffic: about 90% of page views are for the same 50 popular products.",
+        "The database does the full lookup every single time, even though the answer barely changes from one second to the next."
+      ],
+      "changes": [
+        {
+          "op": "~",
+          "text": "Same query ~1,000 times a minute"
+        }
+      ],
+      "visible": [
+        "client",
+        "app",
+        "db"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "app",
+          "kind": "request",
+          "count": 5,
+          "duration": 1200
+        },
+        {
+          "from": "app",
+          "to": "db",
+          "kind": "request",
+          "count": 5,
+          "duration": 1400,
+          "label": "product 42 again"
+        }
+      ],
+      "badges": [
+        {
+          "on": "db",
+          "text": "same query ×1000/min",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "Put a cache next to the app",
+      "short": "Add cache",
+      "body": [
+        "A cache is a small, very fast key–value store kept in memory. Reading from it takes about a millisecond.",
+        "Before going to the database, the app now checks the cache first. The very first time, the cache is empty — a miss."
+      ],
+      "changes": [
+        {
+          "op": "+",
+          "text": "Redis cache, ~1 ms reads"
+        }
+      ],
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        }
+      ],
+      "highlight": [
+        "cache"
+      ],
+      "flows": [
+        {
+          "from": "app",
+          "to": "cache",
+          "kind": "request",
+          "count": 1,
+          "label": "GET product:42"
+        },
+        {
+          "from": "cache",
+          "to": "app",
+          "kind": "error",
+          "count": 1,
+          "delay": 1000,
+          "label": "miss"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "On a miss, fill the cache",
+      "short": "Fill on miss",
+      "body": [
+        "After a miss the app reads from the database as before, then writes the answer into the cache with a time-to-live (TTL) of 60 seconds.",
+        "This pattern is called cache-aside: the app manages the cache itself, on the side of the normal read path."
+      ],
+      "callout": {
+        "type": "good-to-know",
+        "text": "The TTL is a promise about freshness: the cache may be up to 60 seconds behind the database."
+      },
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        }
+      ],
+      "flows": [
+        {
+          "from": "app",
+          "to": "db",
+          "kind": "request",
+          "count": 1,
+          "duration": 2200
+        },
+        {
+          "from": "db",
+          "to": "app",
+          "kind": "response",
+          "count": 1,
+          "duration": 2200,
+          "delay": 1200
+        },
+        {
+          "from": "app",
+          "to": "cache",
+          "kind": "event",
+          "count": 1,
+          "delay": 2600,
+          "label": "SET · TTL 60s"
+        }
+      ],
+      "badges": [
+        {
+          "on": "cache",
+          "text": "product:42 stored",
+          "tone": "good"
+        }
+      ]
+    },
+    {
+      "kind": "solution",
+      "title": "The next 999 visitors skip the database",
+      "short": "Cache hit",
+      "body": [
+        "Now nearly every request is a hit. The app gets its answer from memory in about 1 ms and never touches the database.",
+        "The database only sees the occasional miss, so it is calm again — which also makes those misses faster."
+      ],
+      "changes": [
+        {
+          "op": "~",
+          "text": "Read time 180 → 1 ms on a hit"
+        },
+        {
+          "op": "~",
+          "text": "Total 230 → 52 ms"
+        },
+        {
+          "op": "~",
+          "text": "DB load 92 → 18%"
+        }
+      ],
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        }
+      ],
+      "dim": [
+        "db"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "app",
+          "kind": "request",
+          "count": 3,
+          "duration": 1100
+        },
+        {
+          "from": "app",
+          "to": "cache",
+          "kind": "request",
+          "count": 3,
+          "duration": 700
+        },
+        {
+          "from": "cache",
+          "to": "app",
+          "kind": "response",
+          "count": 3,
+          "duration": 700,
+          "delay": 350,
+          "label": "hit · 1 ms"
+        },
+        {
+          "from": "app",
+          "to": "client",
+          "kind": "response",
+          "count": 3,
+          "duration": 1100,
+          "delay": 700
+        }
+      ],
+      "badges": [
+        {
+          "on": "cache",
+          "text": "hit rate 95%",
+          "tone": "good"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Cache read",
+          "value": 1,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "Total",
+          "value": 52,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "DB load",
+          "value": 18,
+          "unit": "%",
+          "tone": "good"
+        }
+      ]
+    },
+    {
+      "kind": "problem",
+      "title": "Case: the price changed",
+      "short": "Stale data",
+      "body": [
+        "An admin drops the price of product 42 from $50 to $40. The database is updated instantly.",
+        "But the cache still holds the old copy, so for up to 60 seconds shoppers see $50 and get charged $40 — or the other way round."
+      ],
+      "callout": {
+        "type": "warning",
+        "text": "Every cache trades freshness for speed. Decide how stale each kind of data is allowed to be."
+      },
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db",
+        "admin"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        },
+        {
+          "from": "admin",
+          "to": "db"
+        }
+      ],
+      "highlight": [
+        "cache"
+      ],
+      "flows": [
+        {
+          "from": "admin",
+          "to": "db",
+          "kind": "request",
+          "count": 1,
+          "label": "UPDATE price"
+        },
+        {
+          "from": "app",
+          "to": "cache",
+          "kind": "request",
+          "count": 2,
+          "duration": 900
+        },
+        {
+          "from": "cache",
+          "to": "app",
+          "kind": "response",
+          "count": 2,
+          "duration": 900,
+          "delay": 450
+        }
+      ],
+      "badges": [
+        {
+          "on": "db",
+          "text": "price = $40",
+          "tone": "good"
+        },
+        {
+          "on": "cache",
+          "text": "price = $50 (old)",
+          "tone": "bad"
+        }
+      ]
+    },
+    {
+      "kind": "technique",
+      "title": "Invalidate on write",
+      "short": "Invalidate",
+      "body": [
+        "Fix it by deleting the cached entry whenever the data changes. The next read misses and fetches the fresh price.",
+        "Keep the TTL too, as a safety net for any write path that forgets to invalidate."
+      ],
+      "bullets": [
+        "Short TTL: simple, but stale for up to the TTL",
+        "Delete on write: fresh, but every write path must do it",
+        "Use both for data people pay attention to, like prices"
+      ],
+      "changes": [
+        {
+          "op": "+",
+          "text": "DEL product:42 after every update"
+        }
+      ],
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db",
+        "admin"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        },
+        {
+          "from": "admin",
+          "to": "db"
+        }
+      ],
+      "flows": [
+        {
+          "from": "admin",
+          "to": "db",
+          "kind": "request",
+          "count": 1,
+          "label": "UPDATE price"
+        },
+        {
+          "from": "db",
+          "to": "cache",
+          "kind": "event",
+          "count": 1,
+          "delay": 1200,
+          "label": "DEL product:42"
+        }
+      ],
+      "badges": [
+        {
+          "on": "cache",
+          "text": "evicted",
+          "tone": "info"
+        }
+      ]
+    },
+    {
+      "kind": "problem",
+      "title": "Case: the cache goes down",
+      "short": "Cache down",
+      "body": [
+        "Redis restarts during a sale. Every request is suddenly a miss, and all of them hit the database at once.",
+        "The database was sized for 18% load, not 100%. It slows down, requests pile up, and the whole site stalls."
+      ],
+      "callout": {
+        "type": "key-idea",
+        "text": "A cache is an optimisation, not a dependency. Size the database — or add rate limits — so it survives a cold cache."
+      },
+      "changes": [
+        {
+          "op": "-",
+          "text": "Cache unavailable"
+        },
+        {
+          "op": "~",
+          "text": "DB load 18 → 100%"
+        }
+      ],
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        }
+      ],
+      "failed": [
+        "cache"
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "app",
+          "kind": "request",
+          "count": 5,
+          "duration": 1000
+        },
+        {
+          "from": "app",
+          "to": "db",
+          "kind": "request",
+          "count": 5,
+          "duration": 3200
+        },
+        {
+          "from": "app",
+          "to": "client",
+          "kind": "error",
+          "count": 2,
+          "duration": 1200,
+          "delay": 1500,
+          "label": "timeouts"
+        }
+      ],
+      "badges": [
+        {
+          "on": "db",
+          "text": "overloaded",
+          "tone": "bad"
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Cache read",
+          "value": "down",
+          "tone": "bad"
+        },
+        {
+          "label": "Total",
+          "value": 1900,
+          "unit": "ms",
+          "tone": "bad"
+        },
+        {
+          "label": "DB load",
+          "value": 100,
+          "unit": "%",
+          "tone": "bad"
+        }
+      ]
+    },
+    {
+      "kind": "recap",
+      "title": "What a cache buys you",
+      "short": "Recap",
+      "body": [
+        "A cache in front of hot reads cut the page from 230 ms to 52 ms and took most of the load off the database."
+      ],
+      "bullets": [
+        "Cache what is read often and changes rarely",
+        "Cache-aside: check, miss, read the source, fill",
+        "TTL limits staleness; invalidate on write for data that matters",
+        "The system must still work when the cache is cold or gone"
+      ],
+      "callout": {
+        "type": "coming-up",
+        "text": "Next: Message Queues — making slow work happen later, without making users wait."
+      },
+      "visible": [
+        "client",
+        "app",
+        "cache",
+        "db"
+      ],
+      "edges": [
+        {
+          "from": "app",
+          "to": "cache",
+          "dashed": true
+        }
+      ],
+      "flows": [
+        {
+          "from": "client",
+          "to": "app",
+          "kind": "request",
+          "count": 2
+        },
+        {
+          "from": "app",
+          "to": "cache",
+          "kind": "request",
+          "count": 2,
+          "duration": 700
+        },
+        {
+          "from": "cache",
+          "to": "app",
+          "kind": "response",
+          "count": 2,
+          "duration": 700,
+          "delay": 350
+        },
+        {
+          "from": "app",
+          "to": "client",
+          "kind": "response",
+          "count": 2,
+          "delay": 700
+        }
+      ],
+      "metrics": [
+        {
+          "label": "Cache read",
+          "value": 1,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "Total",
+          "value": 52,
+          "unit": "ms",
+          "tone": "good"
+        },
+        {
+          "label": "DB load",
+          "value": 18,
+          "unit": "%",
+          "tone": "good"
+        }
+      ],
+      "note": {
+        "title": "Before vs after",
+        "rows": [
+          [
+            "Page time",
+            "230 → 52 ms"
+          ],
+          [
+            "Database load",
+            "92 → 18%"
+          ],
+          [
+            "Hit rate",
+            "95%"
+          ]
+        ],
+        "footer": "Same database, same code path on a miss."
+      }
+    }
+  ]
+}

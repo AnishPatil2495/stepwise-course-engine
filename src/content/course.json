@@ -1,0 +1,24 @@
+{
+  "title": "Backend Foundations",
+  "tagline": "How real backends stay fast and reliable, one animated diagram at a time.",
+  "description": "Each lesson follows a single request through a small system. Step through it, watch where time and failures go, and see why each technique exists.",
+  "author": {
+    "name": "Your Name"
+  },
+  "modules": [
+    {
+      "id": "performance",
+      "title": "Performance",
+      "lessons": [
+        "caching"
+      ]
+    },
+    {
+      "id": "async-work",
+      "title": "Async Work",
+      "lessons": [
+        "message-queues"
+      ]
+    }
+  ]
+}
