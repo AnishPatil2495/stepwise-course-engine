@@ -1,5 +1,5 @@
 import type { Lesson, Step } from "../types";
-import { lessonHref } from "../lib/router";
+import { HOME_HREF, lessonHref } from "../lib/router";
 
 const CALLOUT_LABEL = { "key-idea": "Key idea", "good-to-know": "Good to know", warning: "Watch out", "coming-up": "Coming up" } as const;
 
@@ -71,7 +71,7 @@ export function StepPanel({
             {next.title} →
           </a>
         ) : (
-          <a className="btn btn-primary" href="#/">
+          <a className="btn btn-primary" href={HOME_HREF}>
             Finish course ✓
           </a>
         )}

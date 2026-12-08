@@ -2,6 +2,7 @@
 """Screenshot every step of every lesson and report console errors.
 
 Usage: python3 scripts/check.py http://localhost:4173 [out_dir] [--steps all|first-last]
+  For the single-file build: (cd dist-html && python3 -m http.server 4175 &) then check http://localhost:4175
 Needs: pip install playwright && playwright install chromium (already present in Claude's sandbox).
 """
 import asyncio, json, pathlib, sys
@@ -21,7 +22,7 @@ async def main():
         pg = await b.new_page(viewport={"width": 1440, "height": 900})
         pg.on("console", lambda m: problems.append(f"console {m.type}: {m.text}") if m.type == "error" else None)
         pg.on("pageerror", lambda e: problems.append(f"page error: {e}"))
-        await pg.goto(f"{base}/#/")
+        await pg.goto(f"{base}/#home")
         await pg.wait_for_timeout(800)
         await pg.screenshot(path=str(out / "00-home.png"))
         for m in course["modules"]:
@@ -30,7 +31,7 @@ async def main():
                 n = len(lesson["steps"])
                 steps = range(1, n + 1) if mode == "all" else sorted({1, n})
                 for s in steps:
-                    await pg.goto(f"{base}/#/{lid}/{s}")
+                    await pg.goto(f"{base}/#{lid}--{s}")
                     await pg.wait_for_timeout(1400)
                     # flag text that overflows its node card
                     over = await pg.evaluate("""() => [...document.querySelectorAll('.node.is-shown .node-label')]

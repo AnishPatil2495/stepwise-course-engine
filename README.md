@@ -6,8 +6,11 @@ A React + Vite engine for interactive, step-through technical courses. Each less
 npm install
 npm run dev        # local preview at http://localhost:5173
 npm run validate   # check content
-npm run build      # validate + type-check + build to dist/
+npm run build      # validate + type-check + build to dist/  (multi-file site for Vercel / any host)
+npm run build:html # same, but one self-contained file: dist-html/index.html  (for publishing as a single page)
 ```
+
+Links use plain hashes (`#caching--3` = lesson `caching`, step 3), so the single-file build also works inside hosts that only pass `#name` hashes, such as Claude artifact pages. The page honours a `data-theme` set on `<html>` by its host.
 
 Deploy: push to GitHub and import into Vercel (settings are in `vercel.json`), or run `npx vercel --prod`. `dist/` is static and works on any host (Netlify, GitHub Pages, S3).
 

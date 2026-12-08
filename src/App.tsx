@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { course, lessons } from "./lib/content";
-import { useRoute } from "./lib/router";
+import { HOME_HREF, useRoute } from "./lib/router";
 import { useProgress, useTheme } from "./lib/storage";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
@@ -51,7 +51,7 @@ export default function App() {
       {route.name === "lesson" && !lesson && (
         <div className="missing">
           <h1>Lesson not found</h1>
-          <a className="btn btn-primary" href="#/">Back to the course</a>
+          <a className="btn btn-primary" href={HOME_HREF}>Back to the course</a>
         </div>
       )}
     </div>

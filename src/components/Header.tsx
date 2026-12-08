@@ -1,3 +1,4 @@
+import { HOME_HREF } from "../lib/router";
 import { course } from "../lib/content";
 
 export function Header({ onMenu, onSearch, theme, onTheme }: { onMenu: () => void; onSearch: () => void; theme: string; onTheme: () => void }) {
@@ -6,7 +7,7 @@ export function Header({ onMenu, onSearch, theme, onTheme }: { onMenu: () => voi
       <button className="icon-btn" onClick={onMenu} aria-label="Open the course menu">
         <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
       </button>
-      <a className="brand" href="#/">
+      <a className="brand" href={HOME_HREF}>
         <span className="brand-mark" aria-hidden>
           <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 18l5-6 4 4 7-10" /></svg>
         </span>
@@ -25,7 +26,7 @@ export function Header({ onMenu, onSearch, theme, onTheme }: { onMenu: () => voi
         )}
       </button>
       {course.author && (
-        <a className="author" href={course.author.url ?? "#/"} target={course.author.url ? "_blank" : undefined} rel="noreferrer">
+        <a className="author" href={course.author.url ?? HOME_HREF} target={course.author.url ? "_blank" : undefined} rel="noreferrer">
           by <strong>{course.author.name}</strong>
         </a>
       )}

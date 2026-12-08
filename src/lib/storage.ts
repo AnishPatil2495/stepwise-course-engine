@@ -36,10 +36,15 @@ export function useProgress(courseKey: string) {
 
 export type Theme = "light" | "dark";
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() =>
-    read<Theme | null>("course-theme", null) ??
-    (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-  );
+  // A host page (e.g. the Claude artifact viewer) may already have set data-theme on <html>: honour it first.
+  const [theme, setTheme] = useState<Theme>(() => {
+    const preset = document.documentElement.dataset.theme;
+    if (preset === "dark" || preset === "light") return preset;
+    return (
+      read<Theme | null>("course-theme", null) ??
+      (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    );
+  });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     write("course-theme", theme);
